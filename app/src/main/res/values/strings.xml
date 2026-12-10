@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ریال دستگاه</string>
+    <string name="notif_title">سرویس دستگاه ریال</string>
+    <string name="notif_text">بررسی و همگام‌سازی واریزهای دستگاه %1$s</string>
+    <string name="ch_service">سرویس همگام‌سازی واریز</string>
+    <string name="ch_alerts">هشدارها</string>
+    <string name="revoked_title">دستگاه غیرفعال شد</string>
+    <string name="revoked_text">سرور این دستگاه را نمی‌پذیرد (لغو شده یا حذف شده). دوباره جفت کنید.</string>
+</resources>
