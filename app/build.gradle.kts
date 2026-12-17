@@ -19,8 +19,8 @@ android {
         // 24 = Android 7.0: the floor of current AndroidX (work 2.12, Compose); ~99% of active devices.
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.4.1"
         manifestPlaceholders["rialCleartextTraffic"] = "false"
     }
 

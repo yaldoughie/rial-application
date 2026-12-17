@@ -13,7 +13,7 @@ import org.json.JSONObject
 internal object DepositSync {
     private const val REFRESH_AFTER_MS = 15 * 60_000L
     private data class Cached(val pairing: String, val data: String, val catalog: DepositCatalog)
-    private data class Heartbeat(val pairing: String, val senders: Set<String>, val ready: Boolean)
+    private data class Heartbeat(val pairing: String, val senders: Set<String>, val ready: Boolean, val banks: Map<String, String>)
 
     @Volatile private var cached: Cached? = null
     private var catalogPairing = ""
@@ -36,7 +36,7 @@ internal object DepositSync {
     ): Boolean {
         val key = SenderFilter.normalize(sender)
         if (prefs.revoked || !SenderFilter.allowed(prefs.allowedSenders, sender)) return false
-        val deposit = catalog.parse(sender, body) ?: return false
+        val deposit = catalog.parse(sender, body, prefs.senderBanks[key]) ?: return false
         val secret = prefs.secret
         if (secret.isEmpty() || Signer.sha256Hex(secret.toByteArray(Charsets.UTF_8)) != pairing || key !in prefs.allowedSenders) return false
         val receivedAt = timestamp.takeIf { it > 0 && it / 1000 <= prefs.now() + 295 }
@@ -65,6 +65,7 @@ internal object DepositSync {
                     .put("catalog_version", catalog.version)
                     .put("deposit_patterns", response.getJSONArray("deposit_patterns"))
                     .put("blocked_phrases", response.getJSONArray("blocked_phrases"))
+                    .put("banks", response.optJSONObject("banks") ?: JSONObject())
                 prefs.saveCatalog(data, pairing)
                 cached = Cached(pairing, data.toString(), catalog)
                 catalogPairing = pairing
@@ -79,7 +80,8 @@ internal object DepositSync {
         val catalog = catalog(prefs, pairing)
         val ready = senders.isNotEmpty() && catalog?.hasRules == true &&
             hasPermission(context, Manifest.permission.RECEIVE_SMS) && hasPermission(context, Manifest.permission.READ_SMS)
-        val heartbeat = Heartbeat(pairing, senders, ready)
+        val banks = prefs.senderBanks
+        val heartbeat = Heartbeat(pairing, senders, ready, banks)
         queue.discardPending(pairing, senders)
         if (lastHeartbeat != heartbeat || now >= nextHeartbeat) {
             val bm = context.getSystemService(BatteryManager::class.java)
@@ -87,18 +89,18 @@ internal object DepositSync {
             val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 ?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
             val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-            prefs.heartbeatInterval = api.heartbeat(level, charging, queue.pendingCount(pairing), senders, ready)
+            prefs.heartbeatInterval = api.heartbeat(level, charging, queue.pendingCount(pairing), senders, ready, banks)
             prefs.lastHeartbeatAt = if (ready) System.currentTimeMillis() else 0
             lastHeartbeat = heartbeat
             nextHeartbeat = now + prefs.heartbeatInterval * 1000
         }
         if (ready) {
             InboxScanner.scan(context, prefs, catalog, pairing)
-            while (shouldContinue() && prefs.pairing == pairing && prefs.allowedSenders == senders) {
+            while (shouldContinue() && prefs.pairing == pairing && prefs.allowedSenders == senders && prefs.senderBanks == banks) {
                 val batch = queue.pending(pairing)
                 if (batch.isEmpty()) break
-                val allowed = batch.filter { it.sender in senders }
-                if (allowed.size != batch.size) queue.discardPending(pairing, senders)
+                val allowed = batch.filter { it.sender in senders && catalog.accepts(it.patternId, banks[it.sender]) }
+                queue.markSent((batch - allowed.toSet()).associate { it.ref to ("rejected" to null) })
                 if (allowed.isEmpty()) continue
                 val done = api.sendDeposits(allowed, senders)
                 queue.markSent(done)

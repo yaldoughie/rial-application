@@ -65,14 +65,23 @@ class Prefs(context: Context) {
     /**
      * SMS senders allowed to be forwarded, already in SenderFilter.normalize() form. Empty pauses forwarding.
      */
-    var allowedSenders: Set<String>
+    val allowedSenders: Set<String>
         get() = sp.getStringSet("allowed_senders", emptySet()).orEmpty()
             .map(DepositCatalog::normalize).filter(SenderFilter::valid).take(100).toSet()
-        set(v) {
-            val edit = sp.edit().putStringSet("allowed_senders", v.filter(SenderFilter::valid).take(100).toSet())
-            if (allowedSenders.isEmpty()) edit.putLong("last_inbox_scan", System.currentTimeMillis())
-            edit.apply()
+
+    val senderBanks: Map<String, String>
+        get() {
+            val data = org.json.JSONObject(sp.getString("sender_banks", "{}") ?: "{}")
+            return data.keys().asSequence().associateWith { data.getString(it) }
         }
+
+    fun saveSenderBanks(assignments: Map<String, String>) {
+        val edit = sp.edit()
+            .putStringSet("allowed_senders", assignments.keys.toSet())
+            .putString("sender_banks", org.json.JSONObject(assignments).toString())
+        if (allowedSenders.isEmpty()) edit.putLong("last_inbox_scan", System.currentTimeMillis())
+        edit.apply()
+    }
 
     /** Server rejected our credentials (device revoked / deleted). Needs re-pairing. */
     var revoked: Boolean
@@ -99,7 +108,7 @@ class Prefs(context: Context) {
         sp.edit()
             .remove("device_id").remove("device_name").remove("secret_enc")
             .remove("revoked").remove("last_error").remove("last_hb").remove("clock_offset")
-            .remove("deposit_catalog").remove("allowed_senders").remove("last_inbox_scan").remove("last_sms")
+            .remove("deposit_catalog").remove("allowed_senders").remove("sender_banks").remove("last_inbox_scan").remove("last_sms")
             .apply()
     }
 

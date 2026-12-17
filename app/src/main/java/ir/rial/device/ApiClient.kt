@@ -38,7 +38,7 @@ class ApiClient(private val prefs: Prefs) {
     }
 
     /** Returns server interval (seconds). Also re-syncs clock offset from server_time. */
-    fun heartbeat(battery: Int?, charging: Boolean, pending: Int, senders: Set<String>, ready: Boolean): Long {
+    fun heartbeat(battery: Int?, charging: Boolean, pending: Int, senders: Set<String>, ready: Boolean, banks: Map<String, String>): Long {
         val body = JSONObject()
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("charging", charging)
@@ -48,6 +48,7 @@ class ApiClient(private val prefs: Prefs) {
         body.put("protocol_version", DepositCatalog.PROTOCOL)
         body.put("sms_ready", ready)
         body.put("filter_senders", JSONArray(senders.sorted()))
+        body.put("sender_banks", JSONObject(banks))
         val sentAt = System.currentTimeMillis() / 1000
         val data = signed("POST", "/api/device/heartbeat", body.toString()) as JSONObject
         val serverTime = data.optLong("server_time", 0)
@@ -83,7 +84,7 @@ class ApiClient(private val prefs: Prefs) {
         return done
     }
 
-    fun config(): JSONObject = signed("GET", "/api/device/config", "") as JSONObject
+    fun config(): JSONObject = signed("GET", "/api/device/config?sender_banks=1", "") as JSONObject
 
     private fun signed(method: String, path: String, body: String): Any = try {
         request(pairedUrl, method, path, body, signed = true)
@@ -119,7 +120,7 @@ class ApiClient(private val prefs: Prefs) {
                 conn.setRequestProperty("X-Device-Id", deviceId)
                 conn.setRequestProperty("X-Timestamp", ts.toString())
                 conn.setRequestProperty("X-Nonce", nonce)
-                conn.setRequestProperty("X-Signature", Signer.sign(secret, method, path, ts, nonce, bytes))
+                conn.setRequestProperty("X-Signature", Signer.sign(secret, method, path.substringBefore('?'), ts, nonce, bytes))
             }
             if (method != "GET") {
                 conn.doOutput = true

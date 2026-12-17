@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.mutableStateMapOf
+import ir.rial.device.DepositSync
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +49,7 @@ import ir.rial.device.Prefs
 import ir.rial.device.R
 import ir.rial.device.SenderFilter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -55,6 +60,9 @@ import kotlinx.coroutines.withContext
 fun SendersScreen(onClose: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
+    var banks by remember { mutableStateOf(DepositSync.catalog(prefs, prefs.pairing)?.banks.orEmpty()) }
+    val assignments = remember { mutableStateMapOf<String, String>().apply { putAll(prefs.senderBanks) } }
+    var choosing by remember { mutableStateOf<String?>(null) }
     val initial = remember { prefs.allowedSenders }
     val selected = remember { mutableStateListOf<String>().apply { addAll(initial) } }
     var threads by remember { mutableStateOf<List<SenderFilter.Thread>?>(null) }
@@ -66,6 +74,13 @@ fun SendersScreen(onClose: () -> Unit, onSaved: () -> Unit) {
 
     LaunchedEffect(Unit) {
         threads = withContext(Dispatchers.IO) { SenderFilter.threads(ctx) }
+    }
+
+    LaunchedEffect(Unit) {
+        while (banks.isEmpty()) {
+            delay(500)
+            banks = DepositSync.catalog(prefs, prefs.pairing)?.banks.orEmpty()
+        }
     }
 
     // Threads + manually added senders that are not in the inbox.
@@ -94,7 +109,15 @@ fun SendersScreen(onClose: () -> Unit, onSaved: () -> Unit) {
             error = "حداقل یک فرستنده واریز را انتخاب کنید."
             return
         }
-        prefs.allowedSenders = selected.toSet()
+        if (banks.isEmpty()) {
+            error = "فهرست بانک‌ها هنوز از سرور دریافت نشده است."
+            return
+        }
+        if (selected.any { assignments[it]?.let(banks::containsKey) != true }) {
+            error = "بانک هر فرستنده را انتخاب کنید."
+            return
+        }
+        prefs.saveSenderBanks(assignments.filterKeys { it in selected })
         onSaved()
     }
 
@@ -166,7 +189,23 @@ fun SendersScreen(onClose: () -> Unit, onSaved: () -> Unit) {
                     }
                 } else {
                     items(visible, key = { it.key }) { t ->
-                        ThreadRow(t, t.key in selected) { toggle(t.key) }
+                        Column {
+                            ThreadRow(t, t.key in selected) { toggle(t.key) }
+                            if (t.key in selected) {
+                                Box {
+                                    Text(assignments[t.key]?.let(banks::get) ?: "انتخاب بانک",
+                                        modifier = Modifier.clickable { choosing = t.key }.padding(12.dp))
+                                    DropdownMenu(expanded = choosing == t.key, onDismissRequest = { choosing = null }) {
+                                        banks.forEach { (code, name) ->
+                                            DropdownMenuItem(text = { Text(name) }, onClick = {
+                                                assignments[t.key] = code
+                                                choosing = null
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
         }

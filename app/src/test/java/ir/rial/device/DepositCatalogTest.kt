@@ -73,4 +73,16 @@ class DepositCatalogTest {
         val catalog = DepositCatalog.read(config(rule))
         assertEquals(DepositCatalog.Deposit(125_000, 3), catalog.parse("700717", "بانک نمونه واریز ۱۲۵٬۰۰۰ ریال"))
     }
+
+    @Test
+    fun selectedBankAcceptsNewSendersAndRejectsOtherBanks() {
+        val refah = rule(7, "^old-sender$", """(?m)^کارت(?<amount>[0-9,]+)\+$""")
+            .put("bank_code", "refah").put("requires_bank", true)
+        val catalog = DepositCatalog.read(config(refah))
+        val body = "بانک رفاه\nحساب123456\nکارت1,430,000+\nمانده1,535,783"
+        assertEquals(DepositCatalog.Deposit(1_430_000, 7), catalog.parse("new-sender", body, "refah"))
+        assertNull(catalog.parse("old-sender", body))
+        assertNull(catalog.parse("new-sender", body, "mellat"))
+        assertNull(catalog.parse("new-sender", "برداشت\n$body", "refah"))
+    }
 }
